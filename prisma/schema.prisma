@@ -1,0 +1,141 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// Note that some adapters may set a maximum length for the String type by default, please ensure your strings are long
+// enough when changing adapters.
+// See https://www.prisma.io/docs/orm/reference/prisma-schema-reference#string for more information
+datasource db {
+  provider = "sqlite"
+  url      = "file:dev.sqlite"
+}
+
+model Session {
+  id            String    @id
+  shop          String
+  state         String
+  isOnline      Boolean   @default(false)
+  scope         String?
+  expires       DateTime?
+  accessToken   String
+  userId        BigInt?
+  firstName     String?
+  lastName      String?
+  email         String?
+  accountOwner  Boolean   @default(false)
+  locale        String?
+  collaborator  Boolean?  @default(false)
+  emailVerified Boolean?  @default(false)
+}
+
+// Loyalty models
+model LoyaltyCustomer {
+  id            String   @id @default(cuid())
+  shop          String
+  customerId    String   // Shopify customer ID (gid or numeric as string)
+  phone         String?
+  email         String?
+  pointsBalance Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  transactions LoyaltyTransaction[]
+  redemptions  LoyaltyRedemption[]
+
+  @@unique([shop, customerId])
+}
+
+model LoyaltyTransaction {
+  id            String         @id @default(cuid())
+  shop          String
+  customerId    String
+  type          LoyaltyTxnType
+  points        Int
+  status        LoyaltyTxnStatus @default(PENDING)
+  reason        String?
+  orderId       String?          // Shopify order ID when applicable
+  relatedTxnId  String?          // For reversals linking to original
+  metadata      String?          // JSON string for details
+  createdAt     DateTime         @default(now())
+  activatedAt   DateTime?
+
+  customer LoyaltyCustomer @relation(fields: [shop, customerId], references: [shop, customerId], onDelete: Cascade)
+
+  @@index([shop, customerId])
+  @@index([shop, orderId])
+}
+
+model LoyaltySettings {
+  id                   String   @id @default(cuid())
+  shop                 String   @unique
+  pointsPerCurrency    Float    @default(1) // e.g., 1 point per 1 INR
+  currencyCode         String   @default("INR")
+  signupBonus          Int      @default(0)
+  firstPurchaseBonus   Int      @default(0)
+  prepaidBonus         Int      @default(0) // extra points for prepaid (UPI/card)
+  pointsExpireMonths   Int?     // null means no expiry
+  pointNameSingular    String   @default("Point")
+  pointNamePlural      String   @default("Points")
+  isActive             Boolean  @default(true)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  tiers LoyaltyTier[]
+}
+
+enum LoyaltyTxnType {
+  EARN
+  REDEEM
+  ADJUST
+  REVERSAL
+  BONUS
+}
+
+enum LoyaltyTxnStatus {
+  PENDING   // earned but not yet activated (await delivery)
+  ACTIVE    // available to redeem
+  REVERSED  // reversed due to refund/cancel
+}
+
+// Redemption tiers configured per shop
+model LoyaltyTier {
+  id         String   @id @default(cuid())
+  shop       String
+  name       String
+  points     Int
+  discountType LoyaltyDiscountType // FLAT, PERCENT, SHIPPING, PRODUCT
+  discountValue Int?   // rupees for FLAT, percent for PERCENT
+  productVariantId String? // for PRODUCT free sample
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  settings LoyaltySettings @relation(fields: [shop], references: [shop], onDelete: Cascade)
+
+  @@index([shop])
+}
+
+// Track redemptions
+model LoyaltyRedemption {
+  id           String   @id @default(cuid())
+  shop         String
+  customerId   String
+  pointsSpent  Int
+  code         String   // Shopify discount code
+  type         LoyaltyDiscountType
+  value        Int?     // magnitude for FLAT/PERCENT
+  createdAt    DateTime @default(now())
+
+  customer LoyaltyCustomer @relation(fields: [shop, customerId], references: [shop, customerId], onDelete: Cascade)
+
+  @@index([shop, customerId])
+}
+
+enum LoyaltyDiscountType {
+  FLAT
+  PERCENT
+  SHIPPING
+  PRODUCT
+}
